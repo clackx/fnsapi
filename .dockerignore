@@ -1,0 +1,8 @@
+venv/
+venv10/
+__pycache__/
+*.pyc
+.env
+.git
+*.7z
+*.rar

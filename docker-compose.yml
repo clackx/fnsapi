@@ -9,5 +9,7 @@ services:
       - "8088:8088"
     env_file:
       - .env
+    volumes:
+      - ./venv:/opt/venv
     restart: unless-stopped
 

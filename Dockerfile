@@ -36,11 +36,12 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
-
 COPY . /app/
+RUN chmod +x /app/docker-entrypoint.sh
 
 EXPOSE 8088
 
-CMD ["python", "main.py"]
+# Dependencies are installed at container start into /opt/venv (bind-mounted
+# from ./venv on the host), not baked into this image — see docker-entrypoint.sh.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["main.py"]

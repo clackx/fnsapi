@@ -27,17 +27,27 @@ python main.py
 
 ### Docker
 
+Зависимости (torch/ultralytics/cuda и т.д., суммарно ~8ГБ) не запекаются в образ —
+они ставятся при **первом старте контейнера** в `./venv` на хосте (bind-mount в
+`/opt/venv`), и переиспользуются при последующих запусках и пересборках образа.
+Образ сам по себе, без примонтированной `./venv`, не самодостаточен — это
+осознанный компромисс ради лёгкого образа и отсутствия повторной установки
+пакетов при каждой пересборке. Если `requirements.txt` меняется, зависимости
+переустановятся автоматически (сверяется хэш файла).
+
 ```bash
-docker build -t qr-scanner-api \
-  --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY .
-docker run --env-file .env -p 8088:8088 qr-scanner-api
+docker build -t qr-scanner-api --build-arg HTTP_PROXY --build-arg NO_PROXY .
+docker run --env-file .env -p 8088:8088 -v "$(pwd)/venv:/opt/venv" qr-scanner-api
 ```
+
+Первый запуск займёт время (скачивание и установка зависимостей), последующие —
+секунды.
 
 ### Docker Compose
 
-`docker-compose.yml` читает `.env` из текущей директории и пробрасывает
-`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` как build-args (нужны на этапе `apt-get`/`pip install`),
-а также передаёт весь `.env` (включая `FNS_MASTER_TOKEN`) в контейнер как runtime-переменные.
+`docker-compose.yml` читает `.env` из текущей директории, пробрасывает `HTTP_PROXY`/`NO_PROXY`
+как build-args, весь `.env` (включая `FNS_MASTER_TOKEN`) — как runtime-переменные контейнера,
+и монтирует `./venv` в `/opt/venv` для описанной выше схемы установки зависимостей.
 
 ```bash
 docker compose up --build
