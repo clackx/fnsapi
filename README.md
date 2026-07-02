@@ -8,6 +8,7 @@ FastAPI-сервис для распознавания QR-кодов ФНС на
 - `qr_extractor.py` — распознавание QR-кодов на изображениях и PDF.
 - `fns_client.py` — клиент OpenAPI nalog.ru (получение данных чека по QR).
 - `templates/index.html` — страница загрузки файла.
+- `models/qrdet-m.pt` — веса модели детекции QR (см. ниже).
 
 ## Настройка
 
@@ -15,6 +16,13 @@ FastAPI-сервис для распознавания QR-кодов ФНС на
 cp .env.example .env
 # заполнить FNS_MASTER_TOKEN, при необходимости HTTP_PROXY/HTTPS_PROXY
 pip install -r requirements.txt
+
+# если нет доступа к github.com — положить веса qrdet из репозитория вручную
+# (для Docker это делает entrypoint-скрипт автоматически)
+QRDET_DIR="$(python -c 'import qrdet, os; print(os.path.dirname(qrdet.__file__))')/.model"
+mkdir -p "$QRDET_DIR"
+cp models/qrdet-m.pt "$QRDET_DIR/qrdet-m.pt"
+printf '%s' 'https://github.com/Eric-Canas/qrdet/releases/download/v2.0_release' > "$QRDET_DIR/current_release.txt"
 ```
 
 ## Запуск
@@ -42,6 +50,13 @@ docker run --env-file .env -p 8088:8088 -v "$(pwd)/venv:/opt/venv" qr-scanner-ap
 
 Первый запуск займёт время (скачивание и установка зависимостей), последующие —
 секунды.
+
+Библиотека `qrdet` при первом использовании обычно сама скачивает веса модели
+(`qrdet-m.pt`, ~52МБ) с GitHub Releases — если у хоста нет доступа к нему, это
+упадёт. Поэтому файл лежит в репозитории (`models/qrdet-m.pt`), и entrypoint-скрипт
+после установки зависимостей сам кладёт его в `site-packages/qrdet/.model/` вместе
+со служебной меткой, по которой `qrdet` считает веса уже загруженными и не
+пытается обращаться в сеть.
 
 ### Docker Compose
 

@@ -4,6 +4,7 @@ import time
 import json
 import xml.etree.ElementTree as ET
 from datetime import datetime as dt
+from decimal import Decimal, InvalidOperation
 
 import requests
 from dotenv import load_dotenv
@@ -84,28 +85,72 @@ def get_auth():
         print(f"Ошибка при отправке запроса: {e}")
 
 
+# 't' is normally "YYYYMMDDTHHMM", but cash registers on FFD 1.2 may emit
+# ISO-8601 seconds too ("YYYYMMDDTHHMMSS"). The format must be picked by the
+# length of the time part, not by trying both formats with strptime: %M/%S
+# accept 1-2 digits, so trying "...%H%M%S" against a no-seconds value doesn't
+# raise - it silently misreads the minutes as hours/minutes/seconds instead.
+_DATE_FORMATS_BY_TIME_LEN = {4: "%Y%m%dT%H%M", 6: "%Y%m%dT%H%M%S"}
+_REQUIRED_QR_FIELDS = ("t", "s", "fn", "i", "fp")
+
+
+def _parse_receipt_qr(qr_data: str) -> dict:
+    """Parses and validates a receipt QR payload into the fields GetTicketInfo needs.
+
+    Raises ValueError with a human-readable reason if a required field is
+    missing/malformed, instead of silently sending a wrong value to FNS.
+    """
+    try:
+        params = dict(item.split('=', 1) for item in qr_data.split('&'))
+    except ValueError:
+        raise ValueError(f"Не удалось разобрать параметры QR: {qr_data!r}")
+
+    missing = [f for f in _REQUIRED_QR_FIELDS if not params.get(f)]
+    if missing:
+        raise ValueError(f"В QR отсутствуют обязательные параметры: {', '.join(missing)}")
+
+    try:
+        sum_kopecks = int((Decimal(params['s']) * 100).to_integral_value())
+    except (InvalidOperation, TypeError):
+        raise ValueError(f"Некорректная сумма в QR: {params['s']!r}")
+
+    _, sep, time_part = params['t'].partition('T')
+    fmt = _DATE_FORMATS_BY_TIME_LEN.get(len(time_part)) if sep else None
+    if fmt is None:
+        raise ValueError(f"Не удалось распознать дату в QR: {params['t']!r}")
+    try:
+        dttm = dt.strptime(params['t'], fmt)
+    except ValueError:
+        raise ValueError(f"Не удалось распознать дату в QR: {params['t']!r}")
+
+    return {
+        'sum_kopecks': sum_kopecks,
+        'date_formatted': dttm.strftime("%Y-%m-%dT%H:%M:%S"),
+        'fn': params['fn'],
+        'n': params.get('n', '1'),
+        'i': params['i'],
+        'fp': params['fp'],
+    }
+
+
 def get_answer(qr_data):
     """Получение данных чека по QR-коду"""
-    access_token = get_auth()
-
-    params = dict(item.split('=') for item in qr_data.split('&'))
-
-    sum_kopecks = int(float(params.get('s')) * 100)
     try:
-        dttm = dt.strptime(params['t'], "%Y%m%dT%H%M")
-        date_formatted = dttm.strftime("%Y-%m-%dT%H:%M:%S")
-    except Exception:
-        date_formatted = '2025-02-02T15:15:15'
+        receipt = _parse_receipt_qr(qr_data)
+    except ValueError as e:
+        return {'error': str(e)}
+
+    access_token = get_auth()
 
     business_xml = f'''
         <tns:GetTicketRequest xmlns:tns="urn://x-artefacts-gnivc-ru/ais3/kkt/KktTicketService/types/1.0">
             <tns:GetTicketInfo>
-                <tns:Sum>{sum_kopecks}</tns:Sum>
-                <tns:Date>{date_formatted}</tns:Date>
-                <tns:Fn>{params.get('fn', '')}</tns:Fn>
-                <tns:TypeOperation>{params.get('n', '1')}</tns:TypeOperation>
-                <tns:FiscalDocumentId>{params.get('i', '')}</tns:FiscalDocumentId>
-                <tns:FiscalSign>{params.get('fp', '')}</tns:FiscalSign>
+                <tns:Sum>{receipt['sum_kopecks']}</tns:Sum>
+                <tns:Date>{receipt['date_formatted']}</tns:Date>
+                <tns:Fn>{receipt['fn']}</tns:Fn>
+                <tns:TypeOperation>{receipt['n']}</tns:TypeOperation>
+                <tns:FiscalDocumentId>{receipt['i']}</tns:FiscalDocumentId>
+                <tns:FiscalSign>{receipt['fp']}</tns:FiscalSign>
                 <tns:RawData>true</tns:RawData>
             </tns:GetTicketInfo>
         </tns:GetTicketRequest>'''
