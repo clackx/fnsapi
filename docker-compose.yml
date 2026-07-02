@@ -1,0 +1,13 @@
+services:
+  qr-scanner-api:
+    build:
+      context: .
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+    image: qr-scanner-api
+    ports:
+      - "8088:8088"
+    env_file:
+      - .env
+    restart: unless-stopped
+

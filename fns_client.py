@@ -1,0 +1,242 @@
+"""Client for the FNS (nalog.ru) OpenAPI: resolves a receipt QR payload into ticket data."""
+import os
+import time
+import json
+import xml.etree.ElementTree as ET
+from datetime import datetime as dt
+
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+
+MASTER_TOKEN = os.getenv("FNS_MASTER_TOKEN")
+AUTH_URL = "https://openapi.nalog.ru:8090/open-api/AuthService/0.1"
+BUSINESS_SERVICE_URL = "https://openapi.nalog.ru:8090/open-api/ais3/KktService/0.1"
+
+# Outbound proxy, only needed if this service can't reach nalog.ru directly.
+PROXIES = {}
+if os.getenv("HTTP_PROXY"):
+    PROXIES["http"] = os.getenv("HTTP_PROXY")
+if os.getenv("HTTPS_PROXY"):
+    PROXIES["https"] = os.getenv("HTTPS_PROXY")
+
+
+def get_auth():
+    if not MASTER_TOKEN:
+        raise RuntimeError("FNS_MASTER_TOKEN is not set (see .env.example)")
+
+    soap_request = f'''<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+    xmlns:ns="urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiMessageConsumerService/types/1.0">
+    <soapenv:Header/>
+    <soapenv:Body>
+        <ns:GetMessageRequest>
+            <ns:Message>
+                <tns:AuthRequest xmlns:tns="urn://x-artefacts-gnivc-ru/ais3/kkt/AuthService/types/1.0">
+                <tns:AuthAppInfo>
+                    <tns:MasterToken>{MASTER_TOKEN}</tns:MasterToken>
+                </tns:AuthAppInfo>
+                </tns:AuthRequest>
+            </ns:Message>
+        </ns:GetMessageRequest>
+    </soapenv:Body>
+    </soapenv:Envelope>'''
+
+    headers = {
+        "Content-Type": "text/xml; charset=UTF-8",
+        "SOAPAction": "urn:GetMessageRequest",
+        "Accept-Encoding": "gzip,deflate",
+    }
+
+    try:
+        response = requests.post(
+            AUTH_URL,
+            data=soap_request.encode('utf-8'),
+            headers=headers,
+            proxies=PROXIES or None,
+            verify=False,
+            timeout=30
+        )
+
+        print(f"Статус ответа: {response.status_code}")
+        print(f"Ответ:\n{response.text}")
+
+        if response.status_code == 200:
+            root = ET.fromstring(response.content)
+
+            namespaces = {
+                'soap': 'http://schemas.xmlsoap.org/soap/envelope/',
+                'ns': 'urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiMessageConsumerService/types/1.0',
+                'tns': 'urn://x-artefacts-gnivc-ru/ais3/kkt/AuthService/types/1.0'
+            }
+
+            token = root.find('.//tns:Token', namespaces)
+            expire_time = root.find('.//tns:ExpireTime', namespaces)
+
+            if token is not None:
+                print(f"\n✅ Временный токен: {token.text}")
+                print(f"⏰ Истекает: {expire_time.text if expire_time is not None else 'неизвестно'}")
+                return token.text
+            else:
+                print("\n❌ Не удалось извлечь токен из ответа")
+
+    except requests.exceptions.RequestException as e:
+        print(f"Ошибка при отправке запроса: {e}")
+
+
+def get_answer(qr_data):
+    """Получение данных чека по QR-коду"""
+    access_token = get_auth()
+
+    params = dict(item.split('=') for item in qr_data.split('&'))
+
+    sum_kopecks = int(float(params.get('s')) * 100)
+    try:
+        dttm = dt.strptime(params['t'], "%Y%m%dT%H%M")
+        date_formatted = dttm.strftime("%Y-%m-%dT%H:%M:%S")
+    except Exception:
+        date_formatted = '2025-02-02T15:15:15'
+
+    business_xml = f'''
+        <tns:GetTicketRequest xmlns:tns="urn://x-artefacts-gnivc-ru/ais3/kkt/KktTicketService/types/1.0">
+            <tns:GetTicketInfo>
+                <tns:Sum>{sum_kopecks}</tns:Sum>
+                <tns:Date>{date_formatted}</tns:Date>
+                <tns:Fn>{params.get('fn', '')}</tns:Fn>
+                <tns:TypeOperation>{params.get('n', '1')}</tns:TypeOperation>
+                <tns:FiscalDocumentId>{params.get('i', '')}</tns:FiscalDocumentId>
+                <tns:FiscalSign>{params.get('fp', '')}</tns:FiscalSign>
+                <tns:RawData>true</tns:RawData>
+            </tns:GetTicketInfo>
+        </tns:GetTicketRequest>'''
+
+    soap_body = f"""
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+        xmlns:ns="urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiAsyncMessageConsumerService/types/1.0">
+    <soapenv:Header/>
+        <soapenv:Body>
+            <ns:SendMessageRequest>
+                <ns:Message>
+                    {business_xml}
+                </ns:Message>
+            </ns:SendMessageRequest>
+        </soapenv:Body>
+    </soapenv:Envelope>
+    """
+
+    headers = {
+        "Content-Type": "text/xml;charset=UTF-8",
+        "SOAPAction": "urn:SendMessageRequest",
+        "FNS-OpenApi-Token": access_token  # КРИТИЧЕСКИ ВАЖНО
+    }
+
+    print("Отправка бизнес-запроса...")
+    try:
+        response = requests.post(
+            BUSINESS_SERVICE_URL,
+            data=soap_body,
+            headers=headers,
+            proxies=PROXIES or None,
+            verify=False
+        )
+    except Exception as err:
+        return {'error': f"Ошибка отправки: {err}"}
+
+    if response.status_code != 200:
+        return {'error': f"Ошибка отправки: {response.status_code}" + response.text}
+
+    root = ET.fromstring(response.text)
+    message_id = root.find(".//{urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiAsyncMessageConsumerService/types/1.0}MessageId")
+    if message_id is None:
+        return {'error': "Не удалось найти MessageId в ответе \n" + response.text}
+
+    message_id = message_id.text
+    print(f"Запрос принят. MessageId: {message_id}")
+
+    print("Начало опроса статуса...")
+    get_message_body = f"""
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                    xmlns:ns="urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiAsyncMessageConsumerService/types/1.0">
+    <soapenv:Header/>
+    <soapenv:Body>
+        <ns:GetMessageRequest>
+            <ns:MessageId>{message_id}</ns:MessageId>
+        </ns:GetMessageRequest>
+    </soapenv:Body>
+    </soapenv:Envelope>
+    """
+
+    headers["SOAPAction"] = "urn:GetMessageRequest"
+
+    while True:
+        time.sleep(1)  # строго 1 запрос в секунду
+
+        resp = requests.post(
+            BUSINESS_SERVICE_URL,
+            data=get_message_body,
+            headers=headers,
+            proxies=PROXIES or None,
+            verify=False
+        )
+
+        if resp.status_code != 200:
+            return {'error': f"Ошибка опроса: {resp.status_code} {resp.text}"}
+
+        resp_root = ET.fromstring(resp.text)
+        status_elem = resp_root.find(".//{urn://x-artefacts-gnivc-ru/inplat/servin/OpenApiAsyncMessageConsumerService/types/1.0}ProcessingStatus")
+        if status_elem is None:
+            continue
+
+        status = status_elem.text
+        print(f"Статус: {status}")
+
+        if status == "COMPLETED":
+            print("Готово! Ответ получен:")
+            print(resp.text)
+            return {'success': resp.text}
+
+
+def parse_ticket_response(xml_response):
+    """Парсинг ответа с чеком"""
+    root = ET.fromstring(xml_response)
+    ticket_elem = root.find('.//{*}Ticket')
+
+    if ticket_elem is None:
+        return f"Ошибка: Ticket не найден в ответе {xml_response}"
+
+    try:
+        ticket = json.loads(ticket_elem.text)
+    except json.JSONDecodeError as e:
+        return f"Ошибка парсинга JSON: {e}\nТекст: {ticket_elem.text[:200]}"
+
+    output = '' + ticket.get('address') + '\n'
+    ticket = ticket.get('content')
+
+    for k in ticket.keys():
+        if k == 'rawData':
+            continue
+        if k == 'items':
+            for i, item in enumerate(ticket['items'], 1):
+                name = item.get('name', 'неизвестно')[:55]
+                quantity = item.get('quantity', 0)
+                price = item.get('price', 0) / 100
+                total_item = item.get('sum', 0) / 100
+                output += f"{i:2}. {name:<55}  {quantity} шт x {price:<7} руб = {total_item:.2f} руб \n"
+        else:
+            output += f'{k:<30}: {ticket.get(k)} \n'
+
+    print(output)
+
+    del ticket['rawData']
+    return ticket
+
+
+def get_data(qr_data):
+    response = get_answer(qr_data)
+    if 'error' in response:
+        return response.get('error')
+
+    result = parse_ticket_response(response.get('success'))
+
+    print(result)
+    return result

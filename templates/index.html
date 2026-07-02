@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>QR Scanner API</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 20px;
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 25px;
+            border: 1px solid #ddd;
+            padding: 20px;
+            border-radius: 6px;
+            background: #fafafa;
+        }
+        .info-section {
+            background: #f5f5f5;
+            border-left: 3px solid #888;
+            padding: 0;
+            margin-bottom: 25px;
+            border-radius: 4px;
+        }
+        .spoiler {
+            background: #f5f5f5;
+            border-radius: 4px;
+        }
+        .spoiler-header {
+            cursor: pointer;
+            padding: 12px 15px;
+            font-weight: 600;
+            color: #555;
+            user-select: none;
+            border-radius: 4px;
+        }
+        .spoiler-header:hover {
+            background: #e8e8e8;
+        }
+        .spoiler-header::before {
+            content: "▶ ";
+            font-size: 12px;
+            display: inline-block;
+            transition: transform 0.2s;
+        }
+        .spoiler.open .spoiler-header::before {
+            content: "▼ ";
+        }
+        .spoiler-content {
+            display: none;
+            padding: 15px;
+            border-top: 1px solid #e0e0e0;
+            background: #fff;
+        }
+        .spoiler.open .spoiler-content {
+            display: block;
+        }
+        .curl-example {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 12px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+            margin: 10px 0;
+        }
+        .inline-form {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .inline-form input[type="file"] {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .inline-form input[type="url"] {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        button {
+            background-color: #6c757d;
+            color: white;
+            padding: 8px 20px;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+            white-space: nowrap;
+        }
+        button:hover {
+            background-color: #5a6268;
+        }
+        #result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            display: none;
+            white-space: pre-wrap;
+            border: 1px solid #ddd;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        h1 {
+            color: #333;
+            font-size: 24px;
+            font-weight: 500;
+            margin-bottom: 10px;
+        }
+        h2 {
+            color: #444;
+            font-size: 18px;
+            font-weight: 500;
+            margin: 0 0 15px 0;
+        }
+        h3 {
+            color: #555;
+            font-size: 16px;
+            font-weight: 500;
+            margin: 0 0 10px 0;
+        }
+        h4 {
+            color: #666;
+            font-size: 14px;
+            font-weight: 500;
+            margin: 15px 0 8px 0;
+        }
+        hr {
+            margin: 25px 0;
+            border: none;
+            border-top: 1px solid #e0e0e0;
+        }
+        code {
+            background: #f0f0f0;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        .badge {
+            display: inline-block;
+            background: #6c757d;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 11px;
+            margin-left: 8px;
+        }
+        .form-label {
+            font-weight: 500;
+            margin-bottom: 8px;
+            display: block;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+    <h1>QR Scanner API</h1>
+    <p>Сервис для отправки сканов чеков в ФНС. Пожалуйста, не используйте не по назначению.</p>
+
+    <div class="info-section">
+        <div class="spoiler" id="apiInfo">
+            <div class="spoiler-header" onclick="toggleSpoiler()">
+                Информация об использовании API
+            </div>
+            <div class="spoiler-content">
+                <p><strong>Базовый URL:</strong> <code>https://qrapi.oco-app.ks.rt.ru</code></p>
+
+                <h4>Endpoint 1: Загрузка файла</h4>
+                <p><code>POST /upload/</code> - загрузка файла через multipart/form-data</p>
+                <div class="curl-example">
+                    curl -X POST "https://qrapi.oco-app.ks.rt.ru/upload/" \<br>
+                    &nbsp;&nbsp;-F "file=@/path/to/your/file.jpg"
+                </div>
+
+                <h4>Endpoint 2: Загрузка по URL</h4>
+                <p><code>POST /upload-from-url/</code> - загрузка файла по прямой ссылке</p>
+                <div class="curl-example">
+                    curl -X POST "https://qrapi.oco-app.ks.rt.ru/upload-from-url/" \<br>
+                    &nbsp;&nbsp;-H "Content-Type: application/json" \<br>
+                    &nbsp;&nbsp;-d '{"file_url": "http://example.com/file.pdf"}'
+                </div>
+
+                <h4>Форматированный вывод (с jq)</h4>
+                <div class="curl-example">
+                    curl -X POST "https://qrapi.oco-app.ks.rt.ru/upload/" -F "file@test.jpg" | jq .
+                </div>
+
+                <h4>Отладка (подробный вывод)</h4>
+                <div class="curl-example">
+                    curl -v -X POST "https://qrapi.oco-app.ks.rt.ru/upload/" -F "file@test.jpg"
+                </div>
+
+                <h4>Поддерживаемые форматы:</h4>
+                <p>PDF, JPG, JPEG, PNG, BMP, TIFF, TIF, GIF, WEBP, JFIF</p>
+
+                <h4>Пример ответа:</h4>
+                <div class="curl-example" style="background: #f0f0f0; color: #333;">
+{"messageFiscalSign":9297174286049763452,"code":3,"fiscalDocumentFormatVer":4,"fiscalDriveNumber":"7281440501141141","kktRegId":"0007543211029720    ","userInn":"7730207603  ","fiscalDocumentNumber":3512,"dateTime":1706526060,"fiscalSign":684464027,"shiftNumber":36,"requestNumber":8,"operationType":1,"totalSum":332000,"items":[{"name":"008. Молочный аромат Золотого цветка","price":86000,"quantity":1,"itemsQuantityMeasure":0,"sum":86000,"nds":6,"paymentType":4,"productType":1},{"name":"Капучино","price":38000,"quantity":1,"itemsQuantityMeasure":0,"sum":38000,"nds":6,"paymentType":4,"productType":1},{"name":"Тамбовский завтрак","price":110000,"quantity":1,"itemsQuantityMeasure":0,"sum":110000,"nds":6,"paymentType":4,"productType":1},{"name":"Омлет сковородный","price":37000,"quantity":1,"itemsQuantityMeasure":0,"sum":37000,"nds":6,"paymentType":4,"productType":1},{"name":"Колбаски","price":29000,"quantity":1,"itemsQuantityMeasure":0,"sum":29000,"nds":6,"paymentType":4,"productType":1},{"name":"Тосты с чесночным  маслом","price":32000,"quantity":1,"itemsQuantityMeasure":0,"sum":32000,"nds":6,"paymentType":4,"productType":1}],"operator":"Алибердова Мина Карбиевна кассир зала","cashTotalSum":0,"ecashTotalSum":332000,"prepaidSum":0,"creditSum":0,"provisionSum":0,"fnsUrl":"www.nalog.gov.ru","retailPlace":"ресторан","ndsNo":332000,"user":"ООО \"ВЕРЕЯ\" ","retailPlaceAddress":"121248, г. Москва, Кутузовский проспект,  д.2/1, стр.6, пом.III, эт.1, ком.5","appliedTaxationType":1,"region":"77","numberKkt":"0238380012086412","redefine_mask":0}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <hr>
+
+    <h2>Загрузка файла для обработки</h2>
+
+    <div class="form-group">
+        <div class="form-label">Загрузить файл с компьютера</div>
+        <div class="inline-form">
+            <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png,.bmp,.tiff,.webp,.gif,.jfif">
+            <button onclick="uploadFile()">Обработать</button>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <div class="form-label">Ссылка на файл</div>
+        <div class="inline-form">
+            <input type="url" id="urlInput" placeholder="http://example.com/file.pdf">
+            <button onclick="uploadUrl()">Загрузить по ссылке</button>
+        </div>
+    </div>
+
+    <div id="result"></div>
+
+    <script>
+        function toggleSpoiler() {
+            const spoiler = document.getElementById('apiInfo');
+            spoiler.classList.toggle('open');
+        }
+
+        async function showResult(data) {
+            const div = document.getElementById('result');
+            div.style.display = 'block';
+            div.textContent = JSON.stringify(data, null, 2);
+        }
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            if (!fileInput.files[0]) {
+                alert('Выберите файл');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            const div = document.getElementById('result');
+            div.style.display = 'block';
+            div.textContent = 'ожидайте...';
+            let res = '?';
+            try {
+                res = await fetch('/upload/', { method: 'POST', body: formData });
+                let data = {}
+                if (res.status != 500) {data = await res.json();}
+                else {data = { error: res.statusText };}
+                showResult(data);
+            } catch (error) {
+                showResult({ res:res, error: error.message });
+            }
+        }
+
+        async function uploadUrl() {
+            const url = document.getElementById('urlInput').value;
+            if (!url) {
+                alert('Введите URL');
+                return;
+            }
+
+            try {
+                const res = await fetch('/upload-from-url/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ file_url: url })
+                });
+                const data = await res.json();
+                showResult(data);
+            } catch (error) {
+                showResult({ error: error.message });
+            }
+        }
+    </script>
+</body>
+</html>
