@@ -7,6 +7,7 @@ FastAPI-сервис для распознавания QR-кодов ФНС на
 - `main.py` — FastAPI-приложение и HTTP-эндпоинты (точка входа).
 - `qr_extractor.py` — распознавание QR-кодов на изображениях и PDF.
 - `fns_client.py` — клиент OpenAPI nalog.ru (получение данных чека по QR).
+- `db_logger.py` — журнал запросов к ФНС в Postgres (см. ниже).
 - `templates/index.html` — страница загрузки файла.
 - `models/qrdet-m.pt` — веса модели детекции QR (см. ниже).
 
@@ -48,8 +49,7 @@ docker build -t qr-scanner-api --build-arg HTTP_PROXY --build-arg NO_PROXY .
 docker run --env-file .env -p 8088:8088 -v "$(pwd)/venv:/opt/venv" qr-scanner-api
 ```
 
-Первый запуск займёт время (скачивание и установка зависимостей), последующие —
-секунды.
+Первый запуск займёт время (скачивание и установка зависимостей), последующие — секунды.
 
 Библиотека `qrdet` при первом использовании обычно сама скачивает веса модели
 (`qrdet-m.pt`, ~52МБ) с GitHub Releases — если у хоста нет доступа к нему, это
@@ -73,3 +73,22 @@ docker compose up --build
 - `GET /` — страница загрузки файла.
 - `POST /upload/` — загрузка файла через `multipart/form-data`.
 - `POST /upload-from-url/` — загрузка файла по прямой ссылке (JSON `{"file_url": "..."}`).
+
+## Журнал запросов к ФНС (Postgres)
+
+Каждый вызов `/upload/`, дошедший до распознанного налогового QR, логируется в
+таблицу `receipt_requests_log` (создаётся автоматически при старте приложения):
+дата запроса (`requested_at`), имя файла, распознанный текст QR (`qr_text`) и
+собранный SOAP-запрос к ФНС (`business_xml`, `NULL` если QR не прошёл локальную
+валидацию — тогда до `business_xml` дело не доходит). Нужен для разбора, из-за
+каких именно параметров ФНС отклоняет чек.
+
+Задаётся через `DATABASE_URL` в `.env`. Если переменная не задана или БД
+недоступна — логирование просто отключается, на работу самого сервиса это не
+влияет.
+
+- Локальный запуск (`python main.py`): `DATABASE_URL=postgresql://user:pass@localhost:5432/db`.
+- Через `docker compose`/Docker: используйте `host.docker.internal` вместо
+  `localhost`, если Postgres не в том же compose-стеке — изнутри контейнера
+  `localhost` означает сам контейнер, а не хост. `docker-compose.yml` уже
+  прокидывает `host.docker.internal` в контейнер (`extra_hosts`).

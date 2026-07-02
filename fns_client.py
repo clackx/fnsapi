@@ -9,6 +9,8 @@ from decimal import Decimal, InvalidOperation
 import requests
 from dotenv import load_dotenv
 
+from db_logger import log_receipt_request
+
 load_dotenv()
 
 MASTER_TOKEN = os.getenv("FNS_MASTER_TOKEN")
@@ -17,10 +19,10 @@ BUSINESS_SERVICE_URL = "https://openapi.nalog.ru:8090/open-api/ais3/KktService/0
 
 # Outbound proxy, only needed if this service can't reach nalog.ru directly.
 PROXIES = {}
-if os.getenv("HTTP_PROXY"):
-    PROXIES["http"] = os.getenv("HTTP_PROXY")
-if os.getenv("HTTPS_PROXY"):
-    PROXIES["https"] = os.getenv("HTTPS_PROXY")
+if os.getenv("FNS_PROXY"):
+    PROXIES["http"] = os.getenv("FNS_PROXY")
+if os.getenv("FNS_PROXY"):
+    PROXIES["https"] = os.getenv("FNS_PROXY")
 
 
 def get_auth():
@@ -133,11 +135,12 @@ def _parse_receipt_qr(qr_data: str) -> dict:
     }
 
 
-def get_answer(qr_data):
+def get_answer(qr_data, filename=None):
     """Получение данных чека по QR-коду"""
     try:
         receipt = _parse_receipt_qr(qr_data)
     except ValueError as e:
+        log_receipt_request(qr_text=qr_data, business_xml=None, filename=filename)
         return {'error': str(e)}
 
     access_token = get_auth()
@@ -154,6 +157,8 @@ def get_answer(qr_data):
                 <tns:RawData>true</tns:RawData>
             </tns:GetTicketInfo>
         </tns:GetTicketRequest>'''
+
+    log_receipt_request(qr_text=qr_data, business_xml=business_xml, filename=filename)
 
     soap_body = f"""
     <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
@@ -276,8 +281,8 @@ def parse_ticket_response(xml_response):
     return ticket
 
 
-def get_data(qr_data):
-    response = get_answer(qr_data)
+def get_data(qr_data, filename=None):
+    response = get_answer(qr_data, filename=filename)
     if 'error' in response:
         return response.get('error')
 

@@ -1,5 +1,6 @@
 import io
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -9,8 +10,15 @@ from fastapi.responses import HTMLResponse
 
 from qr_extractor import extract_qr_codes
 from fns_client import get_data
+from db_logger import init_db
 
-app = FastAPI(title="QR Scanner API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="QR Scanner API", lifespan=lifespan)
 
 ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif', '.gif', '.webp', '.jfif']
 INDEX_HTML = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
@@ -37,7 +45,7 @@ async def upload_file(file: UploadFile = File(...)):
     if len(qr_data):
         qr_data = qr_data[0]
         print(f' !! распознан {qr_data}')
-        result = get_data(qr_data)
+        result = get_data(qr_data, filename=file.filename)
 
     return result
 

@@ -11,5 +11,11 @@ services:
       - .env
     volumes:
       - ./venv:/opt/venv
+    extra_hosts:
+      # lets DATABASE_URL (and anything else) reach services published on the
+      # host - e.g. a Postgres container on a different compose network -
+      # via host.docker.internal instead of "localhost" (which inside this
+      # container means the container itself).
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
